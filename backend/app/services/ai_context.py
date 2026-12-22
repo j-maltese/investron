@@ -6,6 +6,7 @@ import logging
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.database import run_in_own_session
 from app.services.financials import get_key_metrics, get_growth_metrics, get_financial_statements
 from app.services.valuation import calculate_graham_score
 from app.services import edgar
@@ -239,20 +240,27 @@ async def build_ticker_context(
     ticker_upper = ticker.upper()
 
     # --- Parallel fetch: metrics, growth, screener, and optionally financials ---
+    # Each task runs on its OWN DB session via run_in_own_session. They used to
+    # share `db`, so their queries collided on one connection ("another operation
+    # is in progress") and sections — usually cash flow — were silently dropped
+    # from the context sent to the AI (trade signals + Research chat).
     tasks = {
-        "metrics": get_key_metrics(db, ticker),
+        "metrics": run_in_own_session(lambda s: get_key_metrics(s, ticker)),
     }
     if include_growth:
-        tasks["growth"] = get_growth_metrics(db, ticker)
+        tasks["growth"] = run_in_own_session(lambda s: get_growth_metrics(s, ticker))
 
     if include_financials:
-        tasks["income"] = get_financial_statements(db, ticker, "income_statement", "annual")
-        tasks["balance"] = get_financial_statements(db, ticker, "balance_sheet", "annual")
-        tasks["cashflow"] = get_financial_statements(db, ticker, "cash_flow", "annual")
+        tasks["income"] = run_in_own_session(
+            lambda s: get_financial_statements(s, ticker, "income_statement", "annual"))
+        tasks["balance"] = run_in_own_session(
+            lambda s: get_financial_statements(s, ticker, "balance_sheet", "annual"))
+        tasks["cashflow"] = run_in_own_session(
+            lambda s: get_financial_statements(s, ticker, "cash_flow", "annual"))
 
     # Screener score via direct SQL (lightweight, no service call needed)
-    async def _get_screener_row():
-        result = await db.execute(
+    async def _get_screener_row(session: AsyncSession):
+        result = await session.execute(
             text("""
                 SELECT ticker, company_name, sector, industry,
                        composite_score, rank, margin_of_safety,
@@ -264,7 +272,7 @@ async def build_ticker_context(
         row = result.mappings().first()
         return dict(row) if row else None
 
-    tasks["screener"] = _get_screener_row()
+    tasks["screener"] = run_in_own_session(_get_screener_row)
 
     # Run all in parallel
     keys = list(tasks.keys())

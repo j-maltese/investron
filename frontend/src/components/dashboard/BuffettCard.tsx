@@ -839,7 +839,12 @@ export function BuffettCard({ height, onResizeMouseDown }: BuffettCardProps) {
             </div>{/* end Rule 1 */}
             {rule4alt
               ? <Rule4AltSection rule4={rule4} rule4alt={rule4alt} />
-              : <Rule4Section rule4={rule4} />
+              // key={ticker}: Rule4Section seeds its editable inputs from props via
+              // useState initializers, which only run on mount. Without a key, React
+              // reuses the same instance when the ticker changes, so the previous
+              // ticker's growth/dividend/rate stayed in the inputs (shown as "custom")
+              // and produced a bogus IV for the new ticker. Keying forces a fresh mount.
+              : <Rule4Section key={ticker ?? ''} rule4={rule4} />
             }
             </div>{/* end grid */}
 
@@ -1041,14 +1046,19 @@ export function BuffettCard({ height, onResizeMouseDown }: BuffettCardProps) {
             </div>
 
 
-            {/* ── Option B: AI Valuation (only shown when Rule 4 is inapplicable) ── */}
-            {rule4.inapplicable && (
+            {/* ── AI Valuation — shown for every company. When Rule 4 is inapplicable
+                 it is the primary estimate; when Rule 4 applies it is an independent
+                 second opinion that cross-checks the BV-DCF (which can be badly off
+                 for high-growth or buyback-heavy companies). ── */}
+            {(
               <div className="space-y-2 pt-1 border-t border-[var(--border)]">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1">
                     <Sparkles className="w-3 h-3 text-[var(--accent)]" />
                     AI Valuation Analysis
-                    <MetricTooltip text="Because the Book Value DCF is inapplicable for this company, an AI reasoning model produces an alternative valuation. It classifies the company (mature/growth/pre-profitable), selects an appropriate methodology, injects analyst consensus, recent news, and SEC filing excerpts (10-K + 10-Q), and reasons through bear/base/bull scenarios or an investment thesis with capital runway analysis. SEC filings are indexed automatically on first run." />
+                    <MetricTooltip text={rule4.inapplicable
+                      ? "Because the Book Value DCF is inapplicable for this company, an AI reasoning model produces an alternative valuation. It classifies the company (mature/growth/pre-profitable), selects an appropriate methodology, injects analyst consensus, recent news, and SEC filing excerpts (10-K + 10-Q), and reasons through bear/base/bull scenarios or an investment thesis with capital runway analysis. SEC filings are indexed automatically on first run."
+                      : "An independent second opinion on the Rule 4 Book Value DCF. An AI reasoning model classifies the company (mature/growth/pre-profitable), selects an appropriate methodology, and uses analyst consensus, recent news, and SEC filing excerpts (10-K + 10-Q). It is given the BV-DCF result and explains where and why its estimate differs. SEC filings are indexed automatically on first run."} />
                   </span>
                   {valuationAI.isStreaming ? (
                     <button

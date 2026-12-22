@@ -25,6 +25,7 @@ import yfinance as yf
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.models.database import run_in_own_session
 from app.services.financials import get_financial_statements, get_key_metrics
 from app.services.company import get_or_create_company
 from app.utils.cache import get_cached_data, set_cached_data
@@ -160,12 +161,16 @@ async def get_buffett_analysis(ticker: str, db: AsyncSession) -> dict:
     if cached:
         return cached
 
-    # Fetch all sources in parallel — EDGAR calls are already cached 24h internally
+    # Fetch all sources in parallel — EDGAR calls are already cached 24h internally.
+    # Each DB-backed branch gets its OWN session (run_in_own_session): sharing `db`
+    # across a gather made their queries collide on one connection, which is why
+    # the scorecard used to fail on the first load of a ticker (cold cache → three
+    # concurrent cache writes) and only worked on retry.
     metrics, income_data, balance_data, treasury_rate = await asyncio.gather(
-        get_key_metrics(db, ticker),
-        get_financial_statements(db, ticker, "income_statement", "annual"),
-        get_financial_statements(db, ticker, "balance_sheet", "annual"),
-        get_treasury_rate(),
+        run_in_own_session(lambda s: get_key_metrics(s, ticker)),
+        run_in_own_session(lambda s: get_financial_statements(s, ticker, "income_statement", "annual")),
+        run_in_own_session(lambda s: get_financial_statements(s, ticker, "balance_sheet", "annual")),
+        get_treasury_rate(),  # no DB access
     )
 
     if metrics.get("error"):

@@ -21,7 +21,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.models.database import get_db
+from app.models.database import get_db, run_in_own_session
 from app.services.buffett_service import get_buffett_analysis
 from app.services.financials import get_growth_metrics, get_key_metrics
 from app.services.ai_service import stream_chat_response
@@ -188,7 +188,8 @@ async def valuation_ai(
     db: AsyncSession = Depends(get_db),
     user: dict = Depends(get_current_user),
 ):
-    """Stream an Option B AI valuation for a ticker where Rule 4 is inapplicable.
+    """Stream an AI valuation for any ticker (primary estimate when Rule 4 is
+    inapplicable; an independent cross-check of the BV-DCF when it applies).
 
     Assembles a rich prompt from:
       - Buffett 4-rule analysis (cached)
@@ -216,12 +217,14 @@ async def valuation_ai(
 
     # Parallel fetch of all cached data sources — all three are fast cache hits
     # after the initial cold load. Running them together saves ~200ms.
+    # Each branch uses its own DB session — see run_in_own_session for why a
+    # shared session breaks under asyncio.gather.
     try:
         analysis, growth_metrics, metrics = await asyncio.wait_for(
             asyncio.gather(
-                get_buffett_analysis(ticker.upper(), db),
-                get_growth_metrics(db, ticker),
-                get_key_metrics(db, ticker),
+                run_in_own_session(lambda s: get_buffett_analysis(ticker.upper(), s)),
+                run_in_own_session(lambda s: get_growth_metrics(s, ticker)),
+                run_in_own_session(lambda s: get_key_metrics(s, ticker)),
             ),
             timeout=_ENDPOINT_TIMEOUT,
         )
@@ -240,10 +243,11 @@ async def valuation_ai(
 
             # Fetch news + filing context in parallel — these are the slow I/O operations.
             # Filing context uses pgvector semantic search on the already-indexed chunks.
+            # Own session per filing query (shared session → asyncpg collisions).
             news, filing_10k, filing_10q = await asyncio.gather(
-                search_news(ticker, company_name, settings.serper_api_key),
-                get_filing_context(db, ticker, "10-K"),
-                get_filing_context(db, ticker, "10-Q"),
+                search_news(ticker, company_name, settings.serper_api_key),  # no DB access
+                run_in_own_session(lambda s: get_filing_context(s, ticker, "10-K")),
+                run_in_own_session(lambda s: get_filing_context(s, ticker, "10-Q")),
             )
 
             system_prompt, user_message = build_valuation_prompt(

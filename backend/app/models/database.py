@@ -1,10 +1,15 @@
 import logging
+from collections.abc import Awaitable, Callable
+from typing import TypeVar
+
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase
 from app.config import get_settings
 
 logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
 
 
 async def _register_vector_codec(conn):
@@ -57,10 +62,38 @@ def init_db():
     logger.info("Database connection initialized")
 
 
-async def get_db() -> AsyncSession:
+def _require_factory():
     if async_session_factory is None:
         init_db()
     if async_session_factory is None:
         raise RuntimeError("Database not configured. Set DATABASE_URL in .env")
-    async with async_session_factory() as session:
+    return async_session_factory
+
+
+async def get_db() -> AsyncSession:
+    async with _require_factory()() as session:
         yield session
+
+
+async def run_in_own_session(fn: Callable[[AsyncSession], Awaitable[T]]) -> T:
+    """Run `fn(session)` on a fresh session of its own.
+
+    WHY THIS EXISTS: an AsyncSession wraps ONE asyncpg connection, and a Postgres
+    connection can only run one query at a time. When several coroutines that
+    share a session are run with asyncio.gather(), their queries interleave on
+    that single connection and asyncpg raises
+        "cannot perform operation: another operation is in progress".
+    That bug made the Buffett Scorecard fail on first load (cold cache → several
+    concurrent cache writes) and silently dropped sections from the AI context.
+
+    Use this for each branch of an asyncio.gather() that touches the DB, so each
+    branch gets its own connection from the pool and they can truly run in
+    parallel. Safe because cache writes (set_cached_data) commit themselves.
+
+        a, b = await asyncio.gather(
+            run_in_own_session(lambda s: get_key_metrics(s, ticker)),
+            run_in_own_session(lambda s: get_growth_metrics(s, ticker)),
+        )
+    """
+    async with _require_factory()() as session:
+        return await fn(session)
