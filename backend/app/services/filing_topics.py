@@ -70,7 +70,7 @@ async def extract_section_topics(
         resp = await client.chat.completions.create(
             model=settings.topic_extraction_model,
             messages=[{"role": "user", "content": prompt}],
-            max_tokens=200,
+            max_completion_tokens=200,  # not max_tokens — newer models reject it
             temperature=0.3,
         )
         content = resp.choices[0].message.content.strip()

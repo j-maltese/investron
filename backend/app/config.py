@@ -27,9 +27,16 @@ class Settings(BaseSettings):
     # AI / OpenAI
     openai_api_key: str = ""          # Empty = AI features disabled (returns 503)
     openai_model: str = "gpt-4.1"
-    ai_max_tokens: int = 4096
+    ai_max_tokens: int = 4096         # Sent to OpenAI as max_completion_tokens (cap on the visible answer)
     buffett_ai_model: str = "gpt-4.1"  # Model for Buffett Rule 2 durability analysis (env: BUFFETT_AI_MODEL)
-    buffett_valuation_model: str = "o4-mini"  # Model for Buffett Option B AI valuation (env: BUFFETT_VALUATION_MODEL)
+    # Model for Buffett Option B AI valuation (env: BUFFETT_VALUATION_MODEL).
+    # Was o4-mini until OpenAI shut it down on 2026-10-23; gpt-6.1-terra is the
+    # like-for-like replacement (similar price tier, reasoning model).
+    buffett_valuation_model: str = "gpt-6.1-terra"
+    # Reasoning models spend hidden "thinking" tokens that count against
+    # max_completion_tokens, so the valuation needs a much larger budget than
+    # ai_max_tokens or the answer comes back truncated / empty. (env: BUFFETT_VALUATION_MAX_TOKENS)
+    buffett_valuation_max_tokens: int = 16000
 
     # Serper API -- used for news headline search in Buffett AI valuation prompt.
     # Empty = news search skipped gracefully (valuation still works without it).
