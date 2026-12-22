@@ -1,0 +1,15 @@
+{
+  "version": "0.1.71",
+  "date": "2026-12-22",
+  "title": "v0.1.71",
+  "summary": "Release 0.1.71 includes 1 bug fix.",
+  "sections": [
+    {
+      "type": "bug_fix",
+      "label": "Bug Fixes",
+      "items": [
+        "Per-fetch DB sessions, AI valuation for all tickers, reset Rule 4 inputs on ticker change"
+      ]
+    }
+  ]
+}
