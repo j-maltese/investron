@@ -633,7 +633,7 @@ function BuffettGuide() {
         </SubSection>
 
         <SubSection title="AI Durability Analysis (on-demand)">
-          <p>Click <strong>Analyze</strong> to trigger a streaming AI analysis using a reasoning model. It assesses: (1) Will this product or service exist in 20–30 years? (2) Is the business model understandable and predictable? (3) What are the key long-term durability risks? The AI is provided sector, industry, financial history, and recent news headlines. Not auto-triggered — each run costs an API call.</p>
+          <p>Click <strong>Analyze</strong> to trigger a streaming AI analysis using a reasoning model. It assesses: (1) Will this product or service exist in 20–30 years? (2) Is the business model understandable and predictable? (3) What are the key long-term durability risks? The AI is provided sector, industry, and financial history. Not auto-triggered — each run costs an API call.</p>
         </SubSection>
       </Section>
 
@@ -685,7 +685,7 @@ function BuffettGuide() {
         </ul>
         <p className="mt-1">
           When Rule 4 is inapplicable, the card automatically shows an <strong>Earnings Power Analysis</strong> instead (see below).
-          An <strong>AI Valuation</strong> is also available on demand.
+          An <strong>AI Valuation</strong> is available on demand for every company (see below).
         </p>
 
         <SubSection title="Inputs">
@@ -763,7 +763,9 @@ function BuffettGuide() {
 
       <Section title="AI Valuation Analysis (Option B)">
         <p>
-          When Rule 4 is inapplicable, the card also offers an AI-powered alternative valuation using a reasoning model (o4-mini).
+          The card offers an on-demand AI valuation for every company, using a reasoning model (gpt-6.1-terra by default).
+          When Rule 4 is inapplicable it serves as the primary estimate; when Rule 4 applies it is an independent second
+          opinion — the AI is given the BV-DCF result and explains where and why its estimate differs.
           The AI receives analyst consensus, recent news headlines, and excerpts from the most recent 10-K and 10-Q filings
           via semantic search.
         </p>

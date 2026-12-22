@@ -1,8 +1,12 @@
 """Buffett Option B — AI Alternative Valuation Service.
 
-Used when Rule 4 (Book Value DCF) is inapplicable (negative equity, insufficient
-history, or book value unavailable). Assembles a rich prompt from multiple sources
-and streams a reasoning-model response.
+Available for every company. Originally only offered when Rule 4 (Book Value DCF)
+is inapplicable (negative equity, insufficient history, or book value unavailable);
+it is now also offered when the BV-DCF does apply, as an independent second opinion
+— in that case the BV-DCF result is included in the prompt so the model can
+cross-check it (the BV-DCF can be badly off for high-growth or buyback-heavy
+companies). Assembles a rich prompt from multiple sources and streams a
+reasoning-model response.
 
 Context injected into the prompt:
   - All 4 Buffett rules data (already computed by buffett_service)
@@ -178,7 +182,11 @@ def get_analyst_fields(metrics: dict) -> dict:
 # Prompt builder
 # ---------------------------------------------------------------------------
 
-_SYSTEM_PROMPT = """You are a senior equity research analyst providing an alternative valuation for a company where the standard Buffett Book Value DCF is not applicable.
+_SYSTEM_PROMPT = """You are a senior equity research analyst providing an independent valuation of a company.
+
+The investor also uses a Buffett-style Book Value DCF (Rule 4). Its status is given in the data:
+  - If it is INAPPLICABLE (e.g. negative or near-zero equity), your valuation is the primary estimate.
+  - If it APPLIES, its intrinsic value and margin of safety are provided. Treat it as one data point, not the answer: in your valuation section, state whether your estimate agrees with it, and if it differs materially, explain why (e.g. book value growth that cannot persist, buybacks shrinking book value, asset-light businesses whose value is not on the balance sheet).
 
 STEP 1 — CLASSIFY THE COMPANY before writing your analysis. Determine which category applies:
 
@@ -351,6 +359,20 @@ def build_valuation_prompt(
         f"Annual Dividend: {annual_div_str}",
         f"Dividend Yield: {div_yield_str}",
     ]
+
+    # When the BV-DCF applies, give the model its result so it can cross-check.
+    # These are the server-computed baseline values (not any what-if overrides
+    # the user typed into the Rule 4 inputs in the UI).
+    if not rule4.get("inapplicable") and rule4.get("intrinsic_value") is not None:
+        bv_growth = rule4.get("bv_growth_rate")
+        mos = rule4.get("margin_of_safety_pct")
+        lines += [
+            f"BV-DCF intrinsic value/share: ${rule4['intrinsic_value']:,.2f}",
+            f"BV-DCF margin of safety vs price: {f'{mos:+.1f}%' if mos is not None else 'N/A'}",
+            f"BV growth rate used (annualized): {f'{bv_growth * 100:.1f}%' if bv_growth is not None else 'N/A'}",
+        ]
+        if rule4.get("high_growth_warning"):
+            lines.append("Warning: BV growth >20%/yr — the BV-DCF assumes this persists for 10 years and may overstate value.")
 
     # ---- Growth metrics / capital runway ----
     lines.append("")
