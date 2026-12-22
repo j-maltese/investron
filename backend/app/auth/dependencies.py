@@ -28,6 +28,11 @@ _jwks_cache: dict | None = None
 _jwks_fetched_at: float = 0
 _JWKS_TTL = 300  # seconds
 
+# Only asymmetric algorithms are accepted. Supabase signs user tokens with the
+# project's current signing key (ECC P-256 → ES256). RS256 is allowed in case the
+# key is ever rotated to RSA. HS256 (shared secret) is intentionally excluded.
+_ALLOWED_ALGS = {"ES256", "RS256"}
+
 
 async def _get_supabase_jwks(supabase_url: str) -> dict:
     """Fetch and cache Supabase's public JWKS (signing keys)."""
@@ -71,7 +76,10 @@ async def get_current_user(
     When DEBUG=true, skips JWT verification and returns a hardcoded test user
     so the full app works locally without a Supabase account.
 
-    Supports both modern JWKS verification (ES256/RS256) and legacy HS256.
+    Production verification is JWKS-only: tokens must be signed with one of
+    Supabase's asymmetric signing keys (ES256/RS256), checked against the public
+    keys Supabase publishes. There is deliberately NO shared-secret (HS256) path —
+    see the SECURITY note below.
     """
     settings = get_settings()
 
@@ -89,43 +97,61 @@ async def get_current_user(
         )
 
     token = credentials.credentials
-    header = jwt.get_unverified_header(token)
+    try:
+        header = jwt.get_unverified_header(token)
+    except JWTError:
+        # Garbage that isn't even a JWT — reject cleanly instead of a 500.
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+        )
     kid = header.get("kid")
-    alg = header.get("alg", "HS256")
+    alg = header.get("alg")
 
-    # Strategy 1: JWKS-based verification (ES256, RS256, etc.)
-    # Supabase publishes signing keys at {url}/auth/v1/.well-known/jwks.json
-    if kid and settings.supabase_url:
-        try:
-            jwks = await _get_supabase_jwks(settings.supabase_url)
-            for key in jwks.get("keys", []):
-                if key.get("kid") == kid:
-                    payload = jwt.decode(
-                        token,
-                        key,
-                        algorithms=[alg, "ES256", "RS256", "HS256"],
-                        options={"verify_aud": False},
-                    )
-                    return _extract_user(payload)
-            logger.warning(f"No JWKS key matched kid={kid}")
-        except JWTError as e:
-            logger.error(f"JWKS verification failed: {e}")
-        except Exception as e:
-            logger.error(f"JWKS fetch/parse error: {e}")
+    # SECURITY — why there is no HS256 / shared-secret fallback here anymore:
+    #
+    # The project moved to an ECC (P-256) signing key in early 2026; every real
+    # Supabase token since then is ES256 and carries a `kid`. The old HS256 path
+    # verified against SUPABASE_JWT_SECRET (and, worse, fell back to the PUBLIC
+    # publishable key when that was unset). After the Oct 2026 Railway incident that
+    # secret must be treated as leaked, so any HS256 path would only ever accept
+    # *forged* tokens. Removing it means a leaked shared secret can no longer mint
+    # a login here, regardless of what is set in the environment.
+    #
+    # We also pin the algorithm: the token header is attacker-controlled, so we only
+    # accept asymmetric algorithms, and the header's alg must match the key's own alg.
+    # This blocks "algorithm confusion" tricks (e.g. claiming HS256 and using the
+    # public key as an HMAC secret).
+    if alg not in _ALLOWED_ALGS or not kid or not settings.supabase_url:
+        logger.warning(f"Rejected token: alg={alg!r}, kid present={bool(kid)}")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+        )
 
-    # Strategy 2: Legacy HS256 with JWT secret
-    jwt_secret = settings.supabase_jwt_secret or settings.supabase_publishable_key
-    if jwt_secret:
-        try:
+    # Supabase publishes its public signing keys at {url}/auth/v1/.well-known/jwks.json
+    try:
+        jwks = await _get_supabase_jwks(settings.supabase_url)
+        for key in jwks.get("keys", []):
+            if key.get("kid") != kid:
+                continue
+            key_alg = key.get("alg")
+            if key_alg and key_alg != alg:
+                logger.warning(f"Rejected token: header alg {alg} != key alg {key_alg} (kid={kid})")
+                break
             payload = jwt.decode(
                 token,
-                jwt_secret,
-                algorithms=["HS256"],
+                key,
+                algorithms=[alg],
                 options={"verify_aud": False},
             )
             return _extract_user(payload)
-        except JWTError as e:
-            logger.error(f"HS256 fallback failed: {e} | secret_source={'jwt_secret' if settings.supabase_jwt_secret else 'publishable_key'}")
+        else:
+            logger.warning(f"No JWKS key matched kid={kid}")
+    except JWTError as e:
+        logger.error(f"JWKS verification failed: {e}")
+    except Exception as e:
+        logger.error(f"JWKS fetch/parse error: {e}")
 
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
