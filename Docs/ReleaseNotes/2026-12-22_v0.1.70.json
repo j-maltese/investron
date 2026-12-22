@@ -1,0 +1,15 @@
+{
+  "version": "0.1.70",
+  "date": "2026-12-22",
+  "title": "v0.1.70",
+  "summary": "Release 0.1.70 includes 1 bug fix.",
+  "sections": [
+    {
+      "type": "bug_fix",
+      "label": "Bug Fixes",
+      "items": [
+        "Use max_completion_tokens; replace retired o4-mini with gpt-6.1-terra"
+      ]
+    }
+  ]
+}
