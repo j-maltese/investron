@@ -25,6 +25,7 @@ async def stream_chat_response(
     messages: list[dict],
     model_override: str | None = None,
     temperature: float | None = 0.7,
+    max_completion_tokens: int | None = None,
 ) -> AsyncGenerator[str, None]:
     """Stream tokens from OpenAI, yielding each content delta.
 
@@ -36,6 +37,9 @@ async def stream_chat_response(
         temperature: Sampling temperature. Pass None to omit the parameter entirely,
                      which is required for OpenAI reasoning models (o1, o3, o4-mini)
                      that do not accept a temperature argument.
+        max_completion_tokens: Output budget override (default settings.ai_max_tokens).
+                     Reasoning models need a larger budget because their hidden
+                     reasoning tokens count against it.
 
     Yields:
         Individual text tokens as they arrive from the API.
@@ -48,12 +52,17 @@ async def stream_chat_response(
         *messages,
     ]
 
-    # Reasoning models (o1, o3, o4-*) do not accept the temperature parameter —
-    # OpenAI returns a 400 if it is present. Callers pass temperature=None to omit it.
+    # Reasoning models do not accept the temperature parameter — OpenAI returns a
+    # 400 if it is present. Callers pass temperature=None to omit it.
+    #
+    # We send max_completion_tokens, NOT the legacy max_tokens: newer models
+    # (e.g. gpt-6.x) reject max_tokens outright, while older chat models
+    # (gpt-4.1, gpt-4o-mini) accept either. Same fix applies to every
+    # chat.completions.create call in the codebase.
     create_kwargs: dict = {
         "model": model_override or settings.openai_model,
         "messages": full_messages,
-        "max_tokens": settings.ai_max_tokens,
+        "max_completion_tokens": max_completion_tokens or settings.ai_max_tokens,
         "stream": True,
     }
     if temperature is not None:
@@ -107,7 +116,7 @@ async def stream_chat_response_with_tools(
         stream = await client.chat.completions.create(
             model=settings.openai_model,
             messages=full_messages,
-            max_tokens=settings.ai_max_tokens,
+            max_completion_tokens=settings.ai_max_tokens,  # not max_tokens — see stream_chat_response
             temperature=0.7,
             tools=tools,
             stream=True,
@@ -190,7 +199,7 @@ async def stream_chat_response_with_tools(
     stream = await client.chat.completions.create(
         model=settings.openai_model,
         messages=full_messages,
-        max_tokens=settings.ai_max_tokens,
+        max_completion_tokens=settings.ai_max_tokens,  # not max_tokens — see stream_chat_response
         temperature=0.7,
         stream=True,
     )

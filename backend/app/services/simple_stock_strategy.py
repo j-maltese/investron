@@ -250,7 +250,7 @@ async def _get_ai_trade_signal(
         response = await client.chat.completions.create(
             model=settings.openai_model,
             messages=[{"role": "user", "content": prompt}],
-            max_tokens=512,
+            max_completion_tokens=512,  # not max_tokens — newer models reject it
             temperature=0.3,  # Lower temp for more consistent trade decisions
         )
         content = response.choices[0].message.content.strip()

@@ -256,12 +256,16 @@ async def valuation_ai(
             )
 
             # Stream from the reasoning model — temperature=None omits the parameter,
-            # which is required for o1/o3/o4-* models (they reject temperature != 1.0).
+            # which reasoning models require (they reject temperature != 1.0).
+            # The larger token budget covers the model's hidden reasoning tokens,
+            # which count against max_completion_tokens; with the default 4096 the
+            # visible answer can come back truncated or empty.
             async for token in stream_chat_response(
                 system_prompt,
                 [{"role": "user", "content": user_message}],
                 model_override=settings.buffett_valuation_model,
                 temperature=None,
+                max_completion_tokens=settings.buffett_valuation_max_tokens,
             ):
                 yield f"data: {json.dumps({'token': token})}\n\n"
 
