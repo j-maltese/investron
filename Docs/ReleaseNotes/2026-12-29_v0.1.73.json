@@ -1,0 +1,15 @@
+{
+  "version": "0.1.73",
+  "date": "2026-12-29",
+  "title": "v0.1.73",
+  "summary": "Release 0.1.73 includes 1 bug fix.",
+  "sections": [
+    {
+      "type": "bug_fix",
+      "label": "Bug Fixes",
+      "items": [
+        "Scorecard row dividers rendering bright \u2014 Tailwind 3 drops /opacity on var() colors"
+      ]
+    }
+  ]
+}
