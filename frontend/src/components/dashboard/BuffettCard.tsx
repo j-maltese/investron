@@ -226,7 +226,11 @@ function RuleHeader({ number, title, status }: { number: number; title: string; 
  */
 function MetricList({ children }: { children: React.ReactNode }) {
   return (
-    <div className="max-w-xl divide-y divide-[var(--border)]/50">
+    // NOTE: no opacity modifier here (e.g. divide-[var(--border)]/50). Our theme
+    // colors are hex values in CSS variables, and Tailwind 3 silently emits NO
+    // CSS for `[var(--x)]/NN`. The dividers then fell back to Tailwind's default
+    // light-gray border and rendered as bright white lines in dark mode.
+    <div className="max-w-xl divide-y divide-[var(--border)]">
       {children}
     </div>
   )
@@ -235,7 +239,7 @@ function MetricList({ children }: { children: React.ReactNode }) {
 // Shared grid template for every row inside a MetricList, so the target,
 // value and status columns line up vertically from row to row:
 //   [label (flexes)] [target / badge] [value (min width, right-aligned)] [status icon slot]
-const ROW_GRID = 'grid grid-cols-[minmax(0,1fr)_auto_minmax(6.5rem,auto)_1.25rem] items-center gap-x-3 px-2 py-2 rounded-sm hover:bg-[var(--muted)]/40 transition-colors'
+const ROW_GRID = 'grid grid-cols-[minmax(0,1fr)_auto_minmax(6.5rem,auto)_1.25rem] items-center gap-x-3 px-2 py-2 rounded-sm hover:bg-[var(--muted)] transition-colors'
 
 function MetricRow({
   label, tooltip, value, status, subtext,
