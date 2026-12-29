@@ -13,7 +13,8 @@
  *   Phase 2: If not indexed, trigger indexing and poll until ready — shows
  *            animated progress so the user knows embedding is happening.
  *   Phase 3: Fire the /valuation-ai SSE stream and render the markdown response.
- *   Used only when Rule 4 is inapplicable (negative equity, insufficient history).
+ *   Offered for every ticker: the primary estimate when Rule 4 is inapplicable,
+ *   an independent cross-check of the BV-DCF when it applies.
  */
 
 import { useQuery } from '@tanstack/react-query'
