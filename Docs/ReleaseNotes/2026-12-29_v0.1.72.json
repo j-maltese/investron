@@ -1,0 +1,15 @@
+{
+  "version": "0.1.72",
+  "date": "2026-12-29",
+  "title": "v0.1.72",
+  "summary": "Release 0.1.72 includes 1 new feature.",
+  "sections": [
+    {
+      "type": "new_feature",
+      "label": "New Features",
+      "items": [
+        "Buffett scorecard readability \u2014 rules in order, tighter label/value rows, larger type; fix ref-during-render lint"
+      ]
+    }
+  ]
+}
