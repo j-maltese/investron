@@ -15,11 +15,11 @@
 import { useState, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { LineChart, Line, Tooltip, ResponsiveContainer, XAxis } from 'recharts'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
   BookOpen, Sparkles, TrendingUp, TrendingDown, Minus,
-  AlertTriangle, RefreshCw, Square, Loader2, GripHorizontal, Info,
+  AlertTriangle, RefreshCw, Square, Loader2, GripHorizontal, Info, Check, X,
 } from 'lucide-react'
 import { useBuffettAnalysis, useBuffettAI, useBuffettValuationAI } from '@/hooks/useBuffett'
 import { TickerAutocomplete } from '@/components/search/TickerAutocomplete'
@@ -46,22 +46,42 @@ function fmtRatio(v?: number | null, decimals = 2): string {
 }
 
 // ============================================================================
+// Shared markdown renderer for the two AI panels (Durability + Valuation).
+// Defined once at module level so both panels stay visually identical and the
+// object isn't re-created on every render.
+// ============================================================================
+
+const AI_MARKDOWN: Components = {
+  h1: ({ children }) => <h4 className="text-base font-bold mt-4 mb-1.5 text-[var(--foreground)]">{children}</h4>,
+  h2: ({ children }) => <h5 className="text-sm font-semibold mt-3 mb-1 text-[var(--foreground)]">{children}</h5>,
+  h3: ({ children }) => <h5 className="text-sm font-semibold mt-3 mb-1 text-[var(--foreground)]">{children}</h5>,
+  p: ({ children }) => <p className="mb-2 text-[var(--foreground)] leading-relaxed">{children}</p>,
+  strong: ({ children }) => <strong className="font-semibold text-[var(--foreground)]">{children}</strong>,
+  ul: ({ children }) => <ul className="list-disc pl-5 mb-2 space-y-1 text-[var(--foreground)]">{children}</ul>,
+  li: ({ children }) => <li className="text-[var(--foreground)] leading-relaxed">{children}</li>,
+}
+
+// ============================================================================
 // Pass/fail helpers
 // ============================================================================
 
 type PassFail = 'pass' | 'warn' | 'fail' | 'na'
 
 function ruleStatusBadge(status: PassFail) {
-  if (status === 'pass') return <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-gain/15 text-gain">PASS</span>
-  if (status === 'warn') return <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400">MIXED</span>
-  if (status === 'fail') return <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-loss/15 text-loss">FAIL</span>
-  return <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-[var(--muted)] text-[var(--muted-foreground)]">N/A</span>
+  const base = 'text-sm font-semibold px-2.5 py-0.5 rounded-full tracking-wide'
+  if (status === 'pass') return <span className={`${base} bg-gain/15 text-gain`}>PASS</span>
+  if (status === 'warn') return <span className={`${base} bg-amber-500/15 text-amber-400`}>MIXED</span>
+  if (status === 'fail') return <span className={`${base} bg-loss/15 text-loss`}>FAIL</span>
+  return <span className={`${base} bg-[var(--muted)] text-[var(--muted-foreground)]`}>N/A</span>
 }
 
+// Per-metric pass/warn/fail marker. Uses lucide icons (not text glyphs like ✓/✗)
+// so they render at a consistent, legible size across fonts/OSes, and carry an
+// aria-label so the meaning isn't conveyed by color alone.
 function metricStatus(status: PassFail) {
-  if (status === 'pass') return <span className="text-gain text-sm">✓</span>
-  if (status === 'warn') return <span className="text-amber-400 text-sm">⚠</span>
-  if (status === 'fail') return <span className="text-loss text-sm">✗</span>
+  if (status === 'pass') return <Check className="w-4 h-4 text-gain" strokeWidth={3} aria-label="pass" />
+  if (status === 'warn') return <AlertTriangle className="w-4 h-4 text-amber-400" strokeWidth={2.5} aria-label="warning" />
+  if (status === 'fail') return <X className="w-4 h-4 text-loss" strokeWidth={3} aria-label="fail" />
   return null
 }
 
@@ -143,7 +163,9 @@ function MetricTooltip({ text }: { text: string }) {
     if (!el) return
     const rect = el.getBoundingClientRect()
     const rawLeft = rect.left + rect.width / 2
-    const left = Math.max(148, Math.min(rawLeft, window.innerWidth - 148))
+    // Clamp so the centered tooltip (max-w-sm = 384px → half ≈ 192px + margin)
+    // never runs off either edge of the viewport.
+    const left = Math.max(200, Math.min(rawLeft, window.innerWidth - 200))
     setPos({ top: rect.top - 8, left })
   }, [])
 
@@ -155,15 +177,15 @@ function MetricTooltip({ text }: { text: string }) {
         ref={triggerRef}
         onMouseEnter={show}
         onMouseLeave={hide}
-        className="inline-flex items-center cursor-help text-[var(--muted-foreground)] opacity-50 hover:opacity-100 ml-1 transition-opacity"
+        className="inline-flex items-center cursor-help text-[var(--muted-foreground)] opacity-60 hover:opacity-100 ml-1.5 transition-opacity"
         aria-label="More information"
       >
-        <Info className="w-3 h-3" />
+        <Info className="w-3.5 h-3.5" />
       </span>
       {pos && createPortal(
         <div
           style={{ position: 'fixed', top: pos.top, left: pos.left, transform: 'translate(-50%, -100%)' }}
-          className="z-50 max-w-xs bg-[var(--card)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs text-[var(--muted-foreground)] shadow-xl pointer-events-none leading-relaxed"
+          className="z-50 max-w-sm bg-[var(--card)] border border-[var(--border)] rounded-lg px-3 py-2 text-sm text-[var(--muted-foreground)] shadow-xl pointer-events-none leading-relaxed"
         >
           {text}
         </div>,
@@ -180,9 +202,9 @@ function MetricTooltip({ text }: { text: string }) {
 function RuleHeader({ number, title, status }: { number: number; title: string; status: PassFail }) {
   return (
     <div className="flex items-center justify-between pb-2 border-b border-[var(--border)]">
-      <div className="flex items-center gap-2">
-        <span className="text-xs font-bold text-[var(--accent)] uppercase tracking-wider">Rule {number}</span>
-        <span className="text-sm font-semibold">{title}</span>
+      <div className="flex items-baseline gap-2.5">
+        <span className="text-sm font-bold text-[var(--accent)] uppercase tracking-wider">Rule {number}</span>
+        <span className="text-base font-semibold">{title}</span>
       </div>
       {ruleStatusBadge(status)}
     </div>
@@ -190,8 +212,30 @@ function RuleHeader({ number, title, status }: { number: number; title: string; 
 }
 
 // ============================================================================
-// Metric row — label + tooltip + value + status icon
+// Metric list + row — label + tooltip + target + value + status icon
 // ============================================================================
+
+/**
+ * Wrapper for a stack of MetricRow / AssumptionInput rows.
+ *
+ * WHY the max width: rows lay out label-left / value-right. Stretched across a
+ * full-width column on a large monitor, that put ~800px of empty space between
+ * a label and its number, making it hard to tell which value belonged to which
+ * label. Capping the list width keeps each pair within easy eye travel, and the
+ * row dividers + hover highlight give the eye a line to follow across the gap.
+ */
+function MetricList({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="max-w-xl divide-y divide-[var(--border)]/50">
+      {children}
+    </div>
+  )
+}
+
+// Shared grid template for every row inside a MetricList, so the target,
+// value and status columns line up vertically from row to row:
+//   [label (flexes)] [target / badge] [value (min width, right-aligned)] [status icon slot]
+const ROW_GRID = 'grid grid-cols-[minmax(0,1fr)_auto_minmax(6.5rem,auto)_1.25rem] items-center gap-x-3 px-2 py-2 rounded-sm hover:bg-[var(--muted)]/40 transition-colors'
 
 function MetricRow({
   label, tooltip, value, status, subtext,
@@ -203,16 +247,35 @@ function MetricRow({
   subtext?: string
 }) {
   return (
-    <div className="flex items-center justify-between py-1.5">
-      <span className="text-xs text-[var(--muted-foreground)] flex items-center gap-0 shrink-0">
+    <div className={ROW_GRID}>
+      <span className="text-sm text-[var(--muted-foreground)] flex items-center min-w-0">
         {label}
         <MetricTooltip text={tooltip} />
       </span>
-      <div className="flex items-center gap-2 ml-2">
-        {subtext && <span className="text-xs text-[var(--muted-foreground)]">{subtext}</span>}
-        <span className="text-sm font-mono font-medium">{value}</span>
-        {status && metricStatus(status)}
-      </div>
+      <span className="text-sm text-[var(--muted-foreground)] text-right">{subtext ?? ''}</span>
+      <span className="text-base font-mono font-semibold text-right flex items-center justify-end gap-2">{value}</span>
+      <span className="flex items-center justify-center">{status && metricStatus(status)}</span>
+    </div>
+  )
+}
+
+/** Small uppercase sub-heading inside a rule section (e.g. "IV Calculation"). */
+function SubHeading({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="text-xs text-[var(--muted-foreground)] font-semibold uppercase tracking-wider px-2 pt-3 pb-1">
+      {children}
+    </p>
+  )
+}
+
+/** Inline callout used for warnings/notes at the top of a rule section. */
+function Callout({ tone, children }: { tone: 'warn' | 'info'; children: React.ReactNode }) {
+  const cls = tone === 'warn' ? 'bg-amber-500/10 text-amber-400' : 'bg-blue-500/10 text-blue-400'
+  const Icon = tone === 'warn' ? AlertTriangle : Info
+  return (
+    <div className={`flex items-start gap-2 p-2.5 rounded text-sm max-w-xl ${cls}`}>
+      <Icon className="w-4 h-4 shrink-0 mt-0.5" />
+      <span>{children}</span>
     </div>
   )
 }
@@ -232,30 +295,30 @@ function Sparkline({
   height?: number
   formatter?: (v: number) => string
 }) {
-  if (!data.length) return <div style={{ height }} className="flex items-center justify-center text-[var(--muted-foreground)] text-xs">no data</div>
+  if (!data.length) return <div style={{ height }} className="flex items-center justify-center text-[var(--muted-foreground)] text-sm">no data</div>
 
   const hasLabels = data.some(d => d.label != null)
-  const totalHeight = hasLabels ? height + 16 : height
+  const totalHeight = hasLabels ? height + 20 : height
   return (
     <div style={{ height: totalHeight }}>
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={data} margin={{ top: 2, bottom: 0, left: 0, right: 4 }}>
+        <LineChart data={data} margin={{ top: 4, bottom: 0, left: 4, right: 8 }}>
           {hasLabels && (
-            <XAxis dataKey="label" tick={{ fontSize: 9, fill: "#64748b" }} tickLine={false} axisLine={false} interval="preserveStartEnd" height={14} />
+            <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#94a3b8" }} tickLine={false} axisLine={false} interval="preserveStartEnd" height={18} />
           )}
           <Tooltip
             formatter={(v: number | undefined) => [v != null && formatter ? formatter(v) : (v ?? 0).toFixed(2), '']}
             labelFormatter={(label: unknown) => label != null ? String(label) : ''}
-            contentStyle={{ fontSize: 10, padding: '2px 6px', background: 'var(--card)', border: '1px solid var(--border)' }}
+            contentStyle={{ fontSize: 12, padding: '4px 8px', background: 'var(--card)', border: '1px solid var(--border)' }}
             itemStyle={{ color }}
           />
           <Line
             type="monotone"
             dataKey="value"
             stroke={color}
-            strokeWidth={1.5}
+            strokeWidth={2}
             dot={false}
-            activeDot={{ r: 3 }}
+            activeDot={{ r: 4 }}
           />
         </LineChart>
       </ResponsiveContainer>
@@ -281,9 +344,9 @@ function TrendCell({
   const color = isGood ? 'text-gain' : isBad ? 'text-loss' : 'text-[var(--muted-foreground)]'
 
   return (
-    <div className={`flex items-center gap-1 text-xs ${color}`}>
-      {dir === 'up' ? <TrendingUp className="w-3 h-3" /> : dir === 'down' ? <TrendingDown className="w-3 h-3" /> : <Minus className="w-3 h-3" />}
-      <span className="font-mono">{last != null ? formatVal(last) : '—'}</span>
+    <div className={`flex items-center gap-1.5 text-sm ${color}`}>
+      {dir === 'up' ? <TrendingUp className="w-4 h-4" /> : dir === 'down' ? <TrendingDown className="w-4 h-4" /> : <Minus className="w-4 h-4" />}
+      <span className="font-mono font-semibold">{last != null ? formatVal(last) : '—'}</span>
     </div>
   )
 }
@@ -330,38 +393,46 @@ function AssumptionInput({
   // Tolerance ~half a display step, so re-displaying the rounded baseline isn't
   // mistaken for a custom override.
   const isCustom = Math.abs(parseFloat(value) - baseline) > 0.005
+  // Same ROW_GRID as MetricRow so the inputs line up with the read-only values
+  // below them: [label + subtext] [custom badge] [prefix input suffix] [reset].
   return (
-    <div className="flex items-center justify-between py-1.5">
-      <div className="flex flex-col">
-        <span className="text-xs text-[var(--muted-foreground)] flex items-center gap-0 shrink-0">
+    <div className={ROW_GRID}>
+      <div className="flex flex-col min-w-0">
+        <span className="text-sm text-[var(--muted-foreground)] flex items-center">
           {label}
           <MetricTooltip text={tooltip} />
         </span>
-        {subtext && <span className="text-[10px] text-[var(--muted-foreground)] font-mono">{subtext}</span>}
+        {subtext && <span className="text-xs text-[var(--muted-foreground)] font-mono mt-0.5">{subtext}</span>}
       </div>
-      <div className="flex items-center gap-1.5">
-        {isCustom && <span className="text-[10px] text-amber-400 font-medium">custom</span>}
-        <div className="flex items-center gap-1">
-          {prefix && <span className="text-xs text-[var(--muted-foreground)]">{prefix}</span>}
-          <input
-            type="number"
-            value={value}
-            onChange={e => onChange(e.target.value)}
-            step={step}
-            className="input w-20 text-xs text-right font-mono py-0.5 px-1.5"
-          />
-          {suffix && <span className="text-xs text-[var(--muted-foreground)]">{suffix}</span>}
-        </div>
+      <span className="text-right">
+        {isCustom && <span className="text-xs text-amber-400 font-semibold px-1.5 py-0.5 rounded bg-amber-500/10">custom</span>}
+      </span>
+      <div className="flex items-center justify-end gap-1">
+        {/* Fixed-width prefix/suffix slots keep every input in the same column
+            whether it has a "$" in front or a "%" behind it. */}
+        <span className="w-3 text-sm text-[var(--muted-foreground)] text-right">{prefix ?? ''}</span>
+        <input
+          type="number"
+          value={value}
+          onChange={e => onChange(e.target.value)}
+          step={step}
+          aria-label={label}
+          className="input w-24 text-sm text-right font-mono py-1 px-2"
+        />
+        <span className="w-3 text-sm text-[var(--muted-foreground)]">{suffix ?? ''}</span>
+      </div>
+      <span className="flex items-center justify-center">
         {isCustom && (
           <button
             onClick={() => onChange(baseline.toFixed(2))}
             className="p-0.5 hover:text-[var(--accent)] text-[var(--muted-foreground)] transition-colors"
             title="Reset to computed value"
+            aria-label={`Reset ${label} to computed value`}
           >
-            <RefreshCw className="w-3 h-3" />
+            <RefreshCw className="w-4 h-4" />
           </button>
         )}
-      </div>
+      </span>
     </div>
   )
 }
@@ -436,18 +507,16 @@ function Rule4AltSection({ rule4, rule4alt }: { rule4: BuffettRule4; rule4alt: B
   const tPct = rule4alt.treasury_rate_pct
 
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
       <RuleHeader number={4} title="Earnings Power" status={rule4AltOverall(rule4alt)} />
 
       {/* Explain why we're showing this instead of standard Rule 4 */}
-      <div className="flex items-start gap-2 p-2 rounded bg-amber-500/10 text-xs text-amber-400">
-        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-        <span>
-          BV-DCF inapplicable — {rule4.inapplicable_reason?.split('—')[0]?.trim() ?? 'book value not meaningful'}.
-          Showing earnings power analysis instead.
-        </span>
-      </div>
+      <Callout tone="warn">
+        BV-DCF inapplicable — {rule4.inapplicable_reason?.split('—')[0]?.trim() ?? 'book value not meaningful'}.
+        Showing earnings power analysis instead.
+      </Callout>
 
+      <MetricList>
       {/* Earnings Yield vs Treasury — Buffett's primary comparison */}
       <MetricRow
         label="Earnings Yield"
@@ -486,10 +555,10 @@ function Rule4AltSection({ rule4, rule4alt }: { rule4: BuffettRule4; rule4alt: B
         subtext={rule4alt.consecutive_positive_eps_years > 0 ? `${rule4alt.consecutive_positive_eps_years} consecutive positive yrs` : undefined}
         status={epsCagrAltStatus(rule4alt.eps_cagr)}
       />
+      </MetricList>
 
-      <div className="border-t border-[var(--border)] pt-2 mt-1 space-y-1.5">
-        <p className="text-[10px] text-[var(--muted-foreground)] font-medium uppercase tracking-wider">Debt Health</p>
-
+      <SubHeading>Debt Health</SubHeading>
+      <MetricList>
         {/* Net Debt / EBITDA */}
         <MetricRow
           label="Net Debt / EBITDA"
@@ -513,7 +582,7 @@ function Rule4AltSection({ rule4, rule4alt }: { rule4: BuffettRule4; rule4alt: B
           subtext="EBIT ÷ interest expense"
           status={interestCoverageStatus(rule4alt.interest_coverage)}
         />
-      </div>
+      </MetricList>
     </div>
   )
 }
@@ -584,23 +653,21 @@ function Rule4Section({ rule4 }: { rule4: BuffettRule4 }) {
   const showHighGrowth = overrideGrowth != null && overrideGrowth > 0.20
 
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
       <RuleHeader number={4} title="Intrinsic Value" status={rule4.inapplicable ? 'na' : ivStatus} />
 
       {rule4.inapplicable && (
-        <div className="flex items-start gap-2 p-2 rounded bg-amber-500/10 text-xs text-amber-400">
-          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-          <span>{rule4.inapplicable_reason}</span>
-        </div>
+        <Callout tone="warn">{rule4.inapplicable_reason}</Callout>
       )}
 
       {showHighGrowth && (
-        <div className="flex items-start gap-2 p-2 rounded bg-blue-500/10 text-xs text-blue-400">
-          <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-          <span>BV growth rate &gt;20%/yr — stability assumption may not hold for high-growth companies. IV may be overstated.</span>
-        </div>
+        <Callout tone="info">
+          BV growth rate &gt;20%/yr — stability assumption may not hold for high-growth companies. IV may be overstated.
+        </Callout>
       )}
 
+      <SubHeading>Assumptions</SubHeading>
+      <MetricList>
       {/* Editable assumptions — pre-filled from real data; override to run what-ifs. */}
       <AssumptionInput
         label="BV Growth Rate / yr"
@@ -631,27 +698,34 @@ function Rule4Section({ rule4 }: { rule4: BuffettRule4 }) {
         baseline={rule4.treasury_rate != null ? rule4.treasury_rate * 100 : 0}
         suffix="%"
       />
+      </MetricList>
 
       {!rule4.inapplicable && iv != null && (
         <>
-          <div className="border-t border-[var(--border)] pt-2 mt-1 space-y-1.5">
-            {/* Formula breakdown — show the work */}
-            <div className="space-y-1 pb-1">
-              <p className="text-[10px] text-[var(--muted-foreground)] font-medium uppercase tracking-wider">IV Calculation</p>
-              <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs text-[var(--muted-foreground)]">
-                <span>BV projected (yr 10)</span>
-                <span className="text-right font-mono">{bvFuture != null ? fmtCurrency(bvFuture) : '—'}</span>
-                <span>PV of BV</span>
-                <span className="text-right font-mono">{pvOfBV != null ? fmtCurrency(pvOfBV) : '—'}</span>
-                <span>PV of dividends (10yr)</span>
-                <span className="text-right font-mono">{pvOfDivs != null ? fmtCurrency(pvOfDivs) : '—'}</span>
+          {/* Formula breakdown — show the work. Uses the same row grid as the
+              metrics so the dollar amounts line up with the values below. */}
+          <SubHeading>IV Calculation</SubHeading>
+          <MetricList>
+            {([
+              ['BV projected (yr 10)', bvFuture],
+              ['PV of BV', pvOfBV],
+              ['PV of dividends (10yr)', pvOfDivs],
+            ] as const).map(([label, v]) => (
+              <div key={label} className={ROW_GRID}>
+                <span className="text-sm text-[var(--muted-foreground)]">{label}</span>
+                <span />
+                <span className="text-sm font-mono text-right text-[var(--muted-foreground)]">{v != null ? fmtCurrency(v) : '—'}</span>
+                <span />
               </div>
-            </div>
+            ))}
+          </MetricList>
 
+          <SubHeading>Result</SubHeading>
+          <MetricList>
             <MetricRow
               label="Intrinsic Value"
               tooltip={`IV = PV of Book Value in 10 years + PV of Dividend Annuity over 10 years. Step 1: BV_future = Current BV × (1 + BV Growth Rate)^10. Step 2: PV_of_BV = BV_future ÷ (1 + Treasury Rate)^10. Step 3: PV_of_divs = Annual Dividend × [1 − (1 + Rate)^−10] ÷ Rate. IV = PV_of_BV + PV_of_divs. Methodology: BuffettsBooks.com Rule 4 calculator.`}
-              value={<span className="text-base font-bold text-[var(--foreground)]">{fmtCurrency(iv)}</span>}
+              value={<span className="text-lg font-bold text-[var(--foreground)]">{fmtCurrency(iv)}</span>}
             />
 
             <MetricRow
@@ -661,22 +735,24 @@ function Rule4Section({ rule4 }: { rule4: BuffettRule4 }) {
             />
 
             {mos != null && (
-              <div className="flex items-center justify-between py-1.5">
-                <span className="text-xs text-[var(--muted-foreground)] flex items-center gap-0 shrink-0">
-                  Margin of Safety
-                  <MetricTooltip text="(Intrinsic Value − Current Price) ÷ Current Price × 100. Positive = stock is trading below estimated IV (potential buy zone). Negative = stock is above estimated IV (overvalued by this model). Buffett typically wants at least 15–25% margin of safety to account for estimation error in the growth rate." />
-                </span>
-                <div className="flex items-center gap-2">
-                  <span className={`text-sm font-bold font-mono ${mos >= 0 ? 'text-gain' : 'text-loss'}`}>
-                    {mos >= 0 ? '+' : ''}{mos.toFixed(1)}%
-                  </span>
-                  <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${mos >= 15 ? 'bg-gain/15 text-gain' : mos >= 0 ? 'bg-amber-500/15 text-amber-400' : 'bg-loss/15 text-loss'}`}>
-                    {mos >= 15 ? 'UNDERVALUED' : mos >= 0 ? 'NEAR IV' : 'OVERVALUED'}
-                  </span>
-                </div>
-              </div>
+              // The verdict badge renders to the LEFT of the percentage, so the
+              // percentage stays right-aligned with the IV and price above it.
+              <MetricRow
+                label="Margin of Safety"
+                tooltip="(Intrinsic Value − Current Price) ÷ Current Price × 100. Positive = stock is trading below estimated IV (potential buy zone). Negative = stock is above estimated IV (overvalued by this model). Buffett typically wants at least 15–25% margin of safety to account for estimation error in the growth rate."
+                value={
+                  <>
+                    <span className={`text-xs font-semibold px-2 py-0.5 rounded-full font-sans ${mos >= 15 ? 'bg-gain/15 text-gain' : mos >= 0 ? 'bg-amber-500/15 text-amber-400' : 'bg-loss/15 text-loss'}`}>
+                      {mos >= 15 ? 'UNDERVALUED' : mos >= 0 ? 'NEAR IV' : 'OVERVALUED'}
+                    </span>
+                    <span className={`font-bold ${mos >= 0 ? 'text-gain' : 'text-loss'}`}>
+                      {mos >= 0 ? '+' : ''}{mos.toFixed(1)}%
+                    </span>
+                  </>
+                }
+              />
             )}
-          </div>
+          </MetricList>
         </>
       )}
     </div>
@@ -711,11 +787,14 @@ export function BuffettCard({ height, onResizeMouseDown }: BuffettCardProps) {
   const aiAnalysis = useBuffettAI(ticker)
   const valuationAI = useBuffettValuationAI(ticker)
 
-  // Stable refs so selectTicker can call resets without stale closures
-  const aiResetRef = useRef(aiAnalysis.reset)
-  aiResetRef.current = aiAnalysis.reset
-  const valuationResetRef = useRef(valuationAI.reset)
-  valuationResetRef.current = valuationAI.reset
+  // Both reset functions are memoized with useCallback(..., []) in useBuffett.ts,
+  // so they're the same function on every render. We can list them as plain
+  // dependencies — selectTicker stays stable and there's no stale-closure risk.
+  // (Previously this mirrored them into refs by writing ref.current during
+  // render, which React's rules forbid: render must be pure, and ref writes
+  // there can be lost or repeated under concurrent rendering / StrictMode.)
+  const { reset: resetAI } = aiAnalysis
+  const { reset: resetValuation } = valuationAI
 
   const selectTicker = useCallback((t: string) => {
     const upper = t.toUpperCase().trim()
@@ -723,9 +802,9 @@ export function BuffettCard({ height, onResizeMouseDown }: BuffettCardProps) {
     setTicker(upper)
     setInputValue(upper)
     localStorage.setItem('buffett-ticker', upper)
-    aiResetRef.current()        // clear Rule 2 AI result when ticker changes
-    valuationResetRef.current() // clear Option B valuation result when ticker changes
-  }, [])
+    resetAI()        // clear Rule 2 AI result when ticker changes
+    resetValuation() // clear AI valuation result when ticker changes
+  }, [resetAI, resetValuation])
 
   const rule1 = data?.rule1
   const rule2 = data?.rule2
@@ -744,8 +823,8 @@ export function BuffettCard({ height, onResizeMouseDown }: BuffettCardProps) {
       {/* Header */}
       <div className="flex items-center justify-between pb-3 border-b border-[var(--border)] shrink-0">
         <div className="flex items-center gap-2">
-          <BookOpen className="w-4 h-4 text-[var(--accent)]" />
-          <h2 className="font-semibold text-sm">Buffett Scorecard</h2>
+          <BookOpen className="w-5 h-5 text-[var(--accent)]" />
+          <h2 className="font-semibold text-base">Buffett Scorecard</h2>
         </div>
         <div className="flex items-center gap-2">
           {data && (
@@ -754,10 +833,10 @@ export function BuffettCard({ height, onResizeMouseDown }: BuffettCardProps) {
               className="p-1 rounded hover:bg-[var(--muted)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
               title="Refresh data"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw className="w-4 h-4" />
             </button>
           )}
-          <div className="w-52">
+          <div className="w-56">
             <TickerAutocomplete
               value={inputValue}
               onChange={setInputValue}
@@ -787,15 +866,21 @@ export function BuffettCard({ height, onResizeMouseDown }: BuffettCardProps) {
           <div className="flex flex-col items-center justify-center h-full gap-2 text-[var(--muted-foreground)] py-8">
             <AlertTriangle className="w-6 h-6 text-amber-400" />
             <p className="text-sm text-center">{error instanceof Error ? error.message : 'Failed to load data'}</p>
-            <button onClick={() => refetch()} className="btn-primary text-xs mt-1">Retry</button>
+            <button onClick={() => refetch()} className="btn-primary text-sm mt-1">Retry</button>
           </div>
         ) : data && rule1 && rule2 && rule3 && rule4 ? (
-          <div className="py-4 space-y-5">
+          <div className="py-4 space-y-8">
 
-            {/* ── Rules 1 & 4: side-by-side ─ */}
-            <div className="grid grid-cols-2 gap-5 items-start">
+            {/* ── Rules 1–4 in reading order ─────────────────────────────────
+                 Previously Rules 1 & 4 sat side-by-side above Rules 2 & 3, so
+                 the card read 1 → 4 → 2 → 3. Now the rules flow in numeric order:
+                 one column on narrower screens, and a 2×2 grid (1 | 2, 3 | 4) on
+                 wide screens. That keeps the order natural top-to-bottom and
+                 left-to-right, and uses the extra width without stretching any
+                 one section absurdly wide. ── */}
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-x-10 gap-y-8 items-start">
             {/* ── Rule 1 ─ */}
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <RuleHeader
                 number={1}
                 title="Vigilant Leadership"
@@ -803,12 +888,12 @@ export function BuffettCard({ height, onResizeMouseDown }: BuffettCardProps) {
               />
 
               {rule1.financial_sector_warning && (
-                <div className="flex items-start gap-2 p-2 rounded bg-amber-500/10 text-xs text-amber-400">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                  <span>Financial sector company — D/E thresholds don't apply (banks/insurance carry high leverage by design).</span>
-                </div>
+                <Callout tone="warn">
+                  Financial sector company — D/E thresholds don't apply (banks/insurance carry high leverage by design).
+                </Callout>
               )}
 
+              <MetricList>
               <MetricRow
                 label="D/E Ratio"
                 tooltip="Debt-to-Equity = Total Long-Term Debt ÷ Shareholders' Equity. Measures financial leverage. Buffett prefers < 0.50 — companies with low debt survive recessions and don't pay excess interest. Source: yfinance debtToEquity."
@@ -836,39 +921,30 @@ export function BuffettCard({ height, onResizeMouseDown }: BuffettCardProps) {
                 value={rule1.pb_ratio != null ? fmtRatio(rule1.pb_ratio) : 'N/A'}
                 subtext="context only"
               />
+              </MetricList>
             </div>{/* end Rule 1 */}
-            {rule4alt
-              ? <Rule4AltSection rule4={rule4} rule4alt={rule4alt} />
-              // key={ticker}: Rule4Section seeds its editable inputs from props via
-              // useState initializers, which only run on mount. Without a key, React
-              // reuses the same instance when the ticker changes, so the previous
-              // ticker's growth/dividend/rate stayed in the inputs (shown as "custom")
-              // and produced a bogus IV for the new ticker. Keying forces a fresh mount.
-              : <Rule4Section key={ticker ?? ''} rule4={rule4} />
-            }
-            </div>{/* end grid */}
 
             {/* ── Rule 2: Long-Term Prospects ───────────────────────────── */}
-            <div className="space-y-2">
+            <div className="space-y-3">
               <RuleHeader number={2} title="Long-Term Prospects" status="na" />
 
-              <div className="text-xs text-[var(--muted-foreground)]">
+              <div className="text-sm text-[var(--muted-foreground)]">
                 {rule2.sector}{rule2.industry ? ` / ${rule2.industry}` : ''}
               </div>
 
               {/* EPS sparkline */}
-              <div className="space-y-0.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-[var(--muted-foreground)] flex items-center gap-0">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <span className="text-sm text-[var(--muted-foreground)] flex items-center">
                     EPS (Diluted)
                     <MetricTooltip text="Earnings Per Share = Net Income ÷ Diluted Shares Outstanding. Buffett's Rule 2 looks for consistent, growing EPS over 5–10 years — erratic or negative earnings signal an unpredictable business. Source: EDGAR annual income statements." />
                   </span>
-                  <div className="flex items-center gap-2 text-xs">
+                  <div className="flex items-center gap-3 text-sm">
                     {rule2.consecutive_positive_eps_years > 0 && (
                       <span className="text-[var(--muted-foreground)]">{rule2.consecutive_positive_eps_years} consecutive positive yrs</span>
                     )}
                     {rule2.eps_cagr != null && (
-                      <span className={`font-mono font-medium ${rule2.eps_cagr > 0 ? 'text-gain' : 'text-loss'}`}>
+                      <span className={`font-mono font-semibold flex items-center ${rule2.eps_cagr > 0 ? 'text-gain' : 'text-loss'}`}>
                         CAGR: {rule2.eps_cagr >= 0 ? '+' : ''}{fmtPct(rule2.eps_cagr)}
                         <MetricTooltip text={`Compound Annual Growth Rate of EPS = (EPS_latest / EPS_oldest)^(1 / ${rule2.years_of_data - 1} years) − 1. Smooths out year-to-year noise to show the true growth trajectory over the available history.`} />
                       </span>
@@ -877,20 +953,21 @@ export function BuffettCard({ height, onResizeMouseDown }: BuffettCardProps) {
                 </div>
                 <Sparkline
                   data={rule2.eps_history.map(e => ({ value: e.value, label: yr(e.period) }))}
+                  formatter={v => '$' + v.toFixed(2)}
                   color={trendDir(rule2.eps_history) === 'up' ? '#22c55e' : trendDir(rule2.eps_history) === 'down' ? '#ef4444' : '#64748b'}
-                  height={48}
+                  height={56}
                 />
               </div>
 
               {/* Revenue sparkline */}
-              <div className="space-y-0.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-[var(--muted-foreground)] flex items-center gap-0">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <span className="text-sm text-[var(--muted-foreground)] flex items-center">
                     Revenue
                     <MetricTooltip text="Total top-line sales. Growing revenue over time supports EPS growth and indicates a business expanding its reach. Source: EDGAR annual income statements." />
                   </span>
                   {rule2.revenue_cagr != null && (
-                    <span className={`text-xs font-mono font-medium ${rule2.revenue_cagr > 0 ? 'text-gain' : 'text-loss'}`}>
+                    <span className={`text-sm font-mono font-semibold flex items-center ${rule2.revenue_cagr > 0 ? 'text-gain' : 'text-loss'}`}>
                       CAGR: {rule2.revenue_cagr >= 0 ? '+' : ''}{fmtPct(rule2.revenue_cagr)}
                       <MetricTooltip text={`Same CAGR formula applied to revenue: (Revenue_latest / Revenue_oldest)^(1 / ${rule2.years_of_data - 1} years) − 1. A company growing revenue at > 5–10% annually is expanding its economic footprint.`} />
                     </span>
@@ -898,60 +975,53 @@ export function BuffettCard({ height, onResizeMouseDown }: BuffettCardProps) {
                 </div>
                 <Sparkline
                   data={rule2.revenue_history.map(e => ({ value: e.value / 1e9, label: yr(e.period) }))}
+                  formatter={v => '$' + v.toFixed(2) + 'B'}
                   color={trendDir(rule2.revenue_history) === 'up' ? '#22c55e' : trendDir(rule2.revenue_history) === 'down' ? '#ef4444' : '#64748b'}
-                  height={48}
+                  height={56}
                 />
               </div>
 
               {/* AI Durability Analysis */}
-              <div className="pt-1 border-t border-[var(--border)]">
+              <div className="pt-2 border-t border-[var(--border)]">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1">
-                    <Sparkles className="w-3 h-3 text-[var(--accent)]" />
+                  <span className="text-sm font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-[var(--accent)]" />
                     AI Durability Analysis
                     <MetricTooltip text="On-demand AI analysis assessing: (1) Will this product/service exist in 30 years? (2) Is the business model understandable and predictable? (3) What are the key long-term durability risks? Uses a reasoning model with access to the company's sector, industry, and financial history. Not auto-triggered — click to run." />
                   </span>
                   {aiAnalysis.isStreaming ? (
                     <button
                       onClick={aiAnalysis.stop}
-                      className="flex items-center gap-1 text-xs px-2.5 py-1 rounded bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors"
+                      className="flex items-center gap-1.5 text-sm px-3 py-1.5 rounded bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors"
                     >
-                      <Square className="w-3 h-3" /> Stop
+                      <Square className="w-4 h-4" /> Stop
                     </button>
                   ) : (
                     <button
                       onClick={aiAnalysis.trigger}
                       disabled={!ticker}
-                      className="flex items-center gap-1 text-xs px-2.5 py-1 rounded bg-[var(--accent)]/10 text-[var(--accent)] hover:bg-[var(--accent)]/20 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="flex items-center gap-1.5 text-sm px-3 py-1.5 rounded bg-[var(--accent)]/10 text-[var(--accent)] hover:bg-[var(--accent)]/20 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                     >
-                      <Sparkles className="w-3 h-3" />
+                      <Sparkles className="w-4 h-4" />
                       {aiAnalysis.content ? 'Re-analyze' : 'Analyze'}
                     </button>
                   )}
                 </div>
 
                 {aiAnalysis.error && (
-                  <p className="text-xs text-loss mt-1">{aiAnalysis.error}</p>
+                  <p className="text-sm text-loss mt-1">{aiAnalysis.error}</p>
                 )}
 
                 {(aiAnalysis.content || aiAnalysis.isStreaming) && (
-                  <div className="text-xs prose-sm">
+                  <div className="text-sm max-w-4xl">
                     <ReactMarkdown
                       remarkPlugins={[remarkGfm]}
-                      components={{
-                        h1: ({ children }) => <h4 className="text-sm font-bold mt-3 mb-1 text-[var(--foreground)]">{children}</h4>,
-                        h2: ({ children }) => <h5 className="text-xs font-semibold mt-2 mb-0.5 text-[var(--foreground)]">{children}</h5>,
-                        h3: ({ children }) => <h5 className="text-xs font-semibold mt-2 mb-0.5 text-[var(--foreground)]">{children}</h5>,
-                        p: ({ children }) => <p className="mb-1.5 text-[var(--foreground)] leading-relaxed">{children}</p>,
-                        strong: ({ children }) => <strong className="font-semibold text-[var(--foreground)]">{children}</strong>,
-                        ul: ({ children }) => <ul className="list-disc pl-4 mb-1.5 space-y-0.5 text-[var(--foreground)]">{children}</ul>,
-                        li: ({ children }) => <li className="text-[var(--foreground)]">{children}</li>,
-                      }}
+                      components={AI_MARKDOWN}
                     >
                       {aiAnalysis.content}
                     </ReactMarkdown>
                     {aiAnalysis.isStreaming && (
-                      <span className="inline-block w-1.5 h-3 bg-[var(--accent)] animate-pulse rounded-sm ml-0.5" />
+                      <span className="inline-block w-2 h-4 bg-[var(--accent)] animate-pulse rounded-sm ml-0.5 align-middle" />
                     )}
                   </div>
                 )}
@@ -959,7 +1029,7 @@ export function BuffettCard({ height, onResizeMouseDown }: BuffettCardProps) {
             </div>
 
             {/* ── Rule 3: Stable & Understandable ──────────────────────── */}
-            <div className="space-y-2">
+            <div className="space-y-3">
               <RuleHeader
                 number={3}
                 title="Stable & Understandable"
@@ -967,18 +1037,18 @@ export function BuffettCard({ height, onResizeMouseDown }: BuffettCardProps) {
               />
 
               {rule3.years_of_data < 3 && (
-                <p className="text-xs text-[var(--muted-foreground)]">
+                <p className="text-sm text-[var(--muted-foreground)]">
                   {rule3.years_of_data} year(s) of EDGAR data available — need 3+ for trend analysis.
                 </p>
               )}
 
               {/* 2-column grid of sparklines */}
-              <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5">
 
                 {/* BV/Share */}
-                <div className="space-y-0.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] text-[var(--muted-foreground)] flex items-center gap-0">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm text-[var(--muted-foreground)] flex items-center">
                       BV / Share
                       <MetricTooltip text="Book Value per Share = Shareholders' Equity ÷ Shares Outstanding. What each share would be worth if the company were liquidated today. Buffett's Rule 3 wants BV/share growing steadily each year — it's the foundation of the Rule 4 intrinsic value formula. Source: EDGAR annual balance sheets." />
                     </span>
@@ -988,14 +1058,14 @@ export function BuffettCard({ height, onResizeMouseDown }: BuffettCardProps) {
                     data={rule3.bv_history.map(e => ({ value: e.value, label: yr(e.period) }))}
                     formatter={v => '$' + v.toFixed(2)}
                     color={trendDir(rule3.bv_history) === 'up' ? '#22c55e' : '#64748b'}
-                    height={40}
+                    height={48}
                   />
                 </div>
 
                 {/* D/E History */}
-                <div className="space-y-0.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] text-[var(--muted-foreground)] flex items-center gap-0">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm text-[var(--muted-foreground)] flex items-center">
                       D/E Ratio
                       <MetricTooltip text="Debt-to-Equity computed for each year from EDGAR balance sheets: Long-Term Debt ÷ Shareholders' Equity (ratio form). A declining or stable trend signals improving financial health over time. Note: this is the raw ratio (e.g. 0.42x), not the yfinance % form." />
                     </span>
@@ -1005,14 +1075,14 @@ export function BuffettCard({ height, onResizeMouseDown }: BuffettCardProps) {
                     data={rule3.de_history.map(e => ({ value: e.value, label: yr(e.period) }))}
                     formatter={v => v.toFixed(2) + 'x'}
                     color={trendDir(rule3.de_history) === 'down' || trendDir(rule3.de_history) === 'flat' ? '#22c55e' : '#ef4444'}
-                    height={40}
+                    height={48}
                   />
                 </div>
 
                 {/* EPS History */}
-                <div className="space-y-0.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] text-[var(--muted-foreground)] flex items-center gap-0">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm text-[var(--muted-foreground)] flex items-center">
                       EPS Trend
                       <MetricTooltip text="Earnings Per Share over time from EDGAR annual income statements. Consistently growing EPS indicates a business with durable earnings power. Erratic or declining EPS suggests unpredictability. Source: eps_diluted field from EDGAR." />
                     </span>
@@ -1022,14 +1092,14 @@ export function BuffettCard({ height, onResizeMouseDown }: BuffettCardProps) {
                     data={rule3.eps_history.map(e => ({ value: e.value, label: yr(e.period) }))}
                     formatter={v => '$' + v.toFixed(2)}
                     color={trendDir(rule3.eps_history) === 'up' ? '#22c55e' : '#64748b'}
-                    height={40}
+                    height={48}
                   />
                 </div>
 
                 {/* ROE History */}
-                <div className="space-y-0.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] text-[var(--muted-foreground)] flex items-center gap-0">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm text-[var(--muted-foreground)] flex items-center">
                       ROE Trend
                       <MetricTooltip text="Return on Equity for each year: Net Income ÷ Shareholders' Equity (decimal). Consistent ROE above 15% year after year is a hallmark of a durable moat — the company repeatedly earns high returns on the equity entrusted to it. Source: EDGAR income + balance sheet statements." />
                     </span>
@@ -1039,22 +1109,33 @@ export function BuffettCard({ height, onResizeMouseDown }: BuffettCardProps) {
                     data={rule3.roe_history.map(e => ({ value: e.value, label: yr(e.period) }))}
                     formatter={v => (v * 100).toFixed(1) + '%'}
                     color={trendDir(rule3.roe_history) !== 'down' ? '#22c55e' : '#64748b'}
-                    height={40}
+                    height={48}
                   />
                 </div>
               </div>
-            </div>
+            </div>{/* end Rule 3 */}
 
+            {/* ── Rule 4 ─ */}
+            {rule4alt
+              ? <Rule4AltSection rule4={rule4} rule4alt={rule4alt} />
+              // key={ticker}: Rule4Section seeds its editable inputs from props via
+              // useState initializers, which only run on mount. Without a key, React
+              // reuses the same instance when the ticker changes, so the previous
+              // ticker's growth/dividend/rate stayed in the inputs (shown as "custom")
+              // and produced a bogus IV for the new ticker. Keying forces a fresh mount.
+              : <Rule4Section key={ticker ?? ''} rule4={rule4} />
+            }
+            </div>{/* end rules grid */}
 
             {/* ── AI Valuation — shown for every company. When Rule 4 is inapplicable
                  it is the primary estimate; when Rule 4 applies it is an independent
                  second opinion that cross-checks the BV-DCF (which can be badly off
                  for high-growth or buyback-heavy companies). ── */}
             {(
-              <div className="space-y-2 pt-1 border-t border-[var(--border)]">
+              <div className="space-y-3 pt-3 border-t border-[var(--border)]">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-1">
-                    <Sparkles className="w-3 h-3 text-[var(--accent)]" />
+                  <span className="text-sm font-medium text-[var(--muted-foreground)] flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-[var(--accent)]" />
                     AI Valuation Analysis
                     <MetricTooltip text={rule4.inapplicable
                       ? "Because the Book Value DCF is inapplicable for this company, an AI reasoning model produces an alternative valuation. It classifies the company (mature/growth/pre-profitable), selects an appropriate methodology, injects analyst consensus, recent news, and SEC filing excerpts (10-K + 10-Q), and reasons through bear/base/bull scenarios or an investment thesis with capital runway analysis. SEC filings are indexed automatically on first run."
@@ -1063,17 +1144,17 @@ export function BuffettCard({ height, onResizeMouseDown }: BuffettCardProps) {
                   {valuationAI.isStreaming ? (
                     <button
                       onClick={valuationAI.stop}
-                      className="flex items-center gap-1 text-xs px-2.5 py-1 rounded bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors"
+                      className="flex items-center gap-1.5 text-sm px-3 py-1.5 rounded bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors"
                     >
-                      <Square className="w-3 h-3" /> Stop
+                      <Square className="w-4 h-4" /> Stop
                     </button>
                   ) : (
                     <button
                       onClick={valuationAI.trigger}
                       disabled={!ticker}
-                      className="flex items-center gap-1 text-xs px-2.5 py-1 rounded bg-[var(--accent)]/10 text-[var(--accent)] hover:bg-[var(--accent)]/20 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="flex items-center gap-1.5 text-sm px-3 py-1.5 rounded bg-[var(--accent)]/10 text-[var(--accent)] hover:bg-[var(--accent)]/20 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                     >
-                      <Sparkles className="w-3 h-3" />
+                      <Sparkles className="w-4 h-4" />
                       {valuationAI.content ? 'Re-analyze' : 'Get AI Valuation'}
                     </button>
                   )}
@@ -1081,34 +1162,26 @@ export function BuffettCard({ height, onResizeMouseDown }: BuffettCardProps) {
 
                 {/* Status message — shown during indexing phase and data-gather phase */}
                 {valuationAI.statusMessage && (
-                  <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)] py-1 px-2 rounded bg-[var(--muted)]/40">
-                    <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                  <div className="flex items-center gap-2 text-sm text-[var(--muted-foreground)] py-1.5 px-2.5 rounded bg-[var(--muted)]/40">
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                     <span>{valuationAI.statusMessage}</span>
                   </div>
                 )}
 
                 {valuationAI.error && (
-                  <p className="text-xs text-loss">{valuationAI.error}</p>
+                  <p className="text-sm text-loss">{valuationAI.error}</p>
                 )}
 
                 {(valuationAI.content || (valuationAI.isStreaming && !valuationAI.statusMessage)) && (
-                  <div className="text-xs prose-sm">
+                  <div className="text-sm max-w-4xl">
                     <ReactMarkdown
                       remarkPlugins={[remarkGfm]}
-                      components={{
-                        h1: ({ children }) => <h4 className="text-sm font-bold mt-3 mb-1 text-[var(--foreground)]">{children}</h4>,
-                        h2: ({ children }) => <h5 className="text-xs font-semibold mt-2 mb-0.5 text-[var(--foreground)]">{children}</h5>,
-                        h3: ({ children }) => <h5 className="text-xs font-semibold mt-2 mb-0.5 text-[var(--foreground)]">{children}</h5>,
-                        p: ({ children }) => <p className="mb-1.5 text-[var(--foreground)] leading-relaxed">{children}</p>,
-                        strong: ({ children }) => <strong className="font-semibold text-[var(--foreground)]">{children}</strong>,
-                        ul: ({ children }) => <ul className="list-disc pl-4 mb-1.5 space-y-0.5 text-[var(--foreground)]">{children}</ul>,
-                        li: ({ children }) => <li className="text-[var(--foreground)]">{children}</li>,
-                      }}
+                      components={AI_MARKDOWN}
                     >
                       {valuationAI.content}
                     </ReactMarkdown>
                     {valuationAI.isStreaming && (
-                      <span className="inline-block w-1.5 h-3 bg-[var(--accent)] animate-pulse rounded-sm ml-0.5" />
+                      <span className="inline-block w-2 h-4 bg-[var(--accent)] animate-pulse rounded-sm ml-0.5 align-middle" />
                     )}
                   </div>
                 )}
